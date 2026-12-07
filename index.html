@@ -1436,8 +1436,10 @@ function urInboxItems(){
   const items=[];
   const isGFme=urIsGF(me),isPLme=isPL(me);
   if(!isGFme&&!isPLme)return items;                                        // Admin (Frau Frank) and employees: no inbox
+  const only=(Array.isArray(me.urInboxFrom)&&me.urInboxFrom.length)?me.urInboxFrom:null;   // optional per-user restriction: inbox shows only requests of these persons (e.g. Katja → Michael Sack)
   Object.keys(USERS).forEach(name=>{
     if(name===CU)return;                                                   // own form is never in the own inbox
+    if(only&&!only.includes(name))return;
     const docs=USERS[name].urlaubDocs||{};
     Object.keys(docs).forEach(y=>{
       const d=docs[y];
