@@ -1181,6 +1181,10 @@ function urRender(){
   document.getElementById('ur-addrow').style.display=(isOwner||urIsStaff(doc))?'inline-block':'none';
 }
 function urParts(iso){if(!iso)return ['','',''];const p=iso.split('-');return [String(Number(p[2])),String(Number(p[1])),p[0]];}
+// valid date range for Urlaub dates: previous year .. current year + 5 (same as the year select)
+function urMinD(){return (new Date().getFullYear()-1)+'-01-01';}
+function urMaxD(){return (new Date().getFullYear()+5)+'-12-31';}
+function urDateOk(v){return !v||(/^\d{4}-\d{2}-\d{2}$/.test(v)&&v>=urMinD()&&v<=urMaxD());}
 function urRowHtml(i,r,cr,isOwner){
   const doc=UR.doc,me=USERS[CU];
   const blank=!r;r=r||{};
@@ -1195,8 +1199,8 @@ function urRowHtml(i,r,cr,isOwner){
   const eid=editing?'ev':'';
   let von,bis;
   if(ed){
-    von=`<td colspan="3"><input type="date" id="ur-ev-${i}" value="${urEsc(r.von||'')}" ${editing?'':`onchange="urField(${i},'von',this.value)"`}></td>`;
-    bis=`<td colspan="3"><input type="date" id="ur-eb-${i}" value="${urEsc(r.bis||'')}" ${editing?'':`onchange="urField(${i},'bis',this.value)"`}></td>`;
+    von=`<td colspan="3"><input type="date" min="${urMinD()}" max="${urMaxD()}" id="ur-ev-${i}" value="${urEsc(r.von||'')}" ${editing?'':`onchange="urField(${i},'von',this.value)"`}></td>`;
+    bis=`<td colspan="3"><input type="date" min="${urMinD()}" max="${urMaxD()}" id="ur-eb-${i}" value="${urEsc(r.bis||'')}" ${editing?'':`onchange="urField(${i},'bis',this.value)"`}></td>`;
   }else{
     const a=urParts(r.von),b=urParts(r.bis);
     von=`<td>${a[0]}</td><td>${a[1]}</td><td>${a[2]}</td>`;bis=`<td>${b[0]}</td><td>${b[1]}</td><td>${b[2]}</td>`;
@@ -1207,7 +1211,7 @@ function urRowHtml(i,r,cr,isOwner){
   const B=(fn,label,cls)=>`<button class="btn-sm ${cls||''}" onclick="${fn}">${label}</button>`;
   if(!blank&&!r.storno){
     if(isOwner){
-      if(!r.ant)act+=B(`urConfirm(${i})`,'Bestätigen und an PL senden','btn-primary');
+      if(!r.ant){act+=B(`urConfirm(${i})`,'Bestätigen und an PL senden','btn-primary');if(!closed&&(r.von||r.bis||r.tage))act+=B(`urReset(${i})`,'Zurücksetzen');}
       else if(!r.nicht&&!r.stornoReq&&!r.gen)act+=B(`urStorno(${i})`,'Zurückziehen');
       else if(!r.nicht&&!r.stornoReq&&r.gen)act+=B(`urStornoReq(${i})`,'Storno beantragen und an PL senden');
     }
@@ -1235,6 +1239,7 @@ function urRowHtml(i,r,cr,isOwner){
 // ── actions ──
 function urRow(d,i){while(d.rows.length<=i)d.rows.push({});return d.rows[i];}
 async function urField(i,key,val){
+  if((key==='von'||key==='bis')&&!urDateOk(val)){toast('Bitte ein gültiges Datum eingeben.','err');urRender();return;}
   const ok=await urMutate(d=>{
     const r=urRow(d,i);
     if(r.ant)return false;                                                // a sent request is locked for everybody (changes only via "Bearbeiten" or release)
@@ -1245,12 +1250,24 @@ async function urField(i,key,val){
   if(ok)urRefreshCalc();else urRender();
 }
 function urRefreshCalc(){urRender();}
+// owner clears his own NOT yet sent draft row (von/bis/Tage)
+async function urReset(i){
+  if(!confirm('Entwurf zurücksetzen? Von, bis und Tage dieser Zeile werden geleert.'))return;
+  await urMutate(d=>{
+    if(CU!==d.employeeName)return false;
+    const r=urRow(d,i);
+    if(r.ant||r.storno||r.nicht||r.stornoReq)return false;
+    r.von='';r.bis='';r.tage='';
+  });
+  urRender();
+}
 function urAddRow(){UR.extra=1;urRender();}
 async function urConfirm(i){
   const r0=UR.doc.rows[i]||{};
   const von=r0.von,bis=r0.bis,t=Number(r0.tage);
   if(!von||!bis||!(t>0)){toast('Bitte von, bis und beantragte Tage ausfüllen.','err');return;}
   if(bis<von){toast('„bis“ liegt vor „von“.','err');return;}
+  if(!urDateOk(von)||!urDateOk(bis)){toast('Bitte ein gültiges Datum eingeben.','err');return;}
   if(!confirm('Urlaubsantrag verbindlich bestätigen? Danach kannst du ihn nicht mehr ändern.'))return;
   const mu=USERS[CU]||{};
   await urMutate(d=>{const r=urRow(d,i);if(r.ant)return false;r.ant=urStamp(CU);
@@ -1266,6 +1283,7 @@ async function urSaveEdit(i){
   const von=eV.value,bis=eB.value,t=Number(eT.value);
   if(!von||!bis||!(t>0)){toast('Bitte von, bis und beantragte Tage ausfüllen.','err');return;}
   if(bis<von){toast('„bis“ liegt vor „von“.','err');return;}
+  if(!urDateOk(von)||!urDateOk(bis)){toast('Bitte ein gültiges Datum eingeben.','err');return;}
   const me=USERS[CU];
   const ok=await urMutate(d=>{
     const r=urRow(d,i);
