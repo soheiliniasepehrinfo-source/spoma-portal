@@ -324,6 +324,14 @@ table.urt tr.ur-void td{color:#999;text-decoration:line-through;}
         <option value="pl">Projektleiter</option>
       </select>
     </div>
+    <div class="fgroup">
+      <label>Abteilung</label>
+      <select id="rabt" onchange="renderRegPls()">
+        <option value="Trockenbau">Trockenbau</option>
+        <option value="Estrich">Estrich</option>
+        <option value="Parkett">Parkett</option>
+      </select>
+    </div>
     <div class="fgroup" id="rpl-wrap">
       <label>Mein Projektleiter</label>
       <select id="rpl"><option value="">-- Projektleiter wählen --</option></select>
@@ -796,7 +804,8 @@ table.urt tr.ur-void td{color:#999;text-decoration:line-through;}
             <option value="pl">Projektleiter</option><option value="admin">Admin</option><option value="gf">Geschäftsführer</option>
           </select>
         </div>
-        <div style="flex:1;min-width:150px;" class="fgroup"><label>Projektleiter</label><select id="au-pl"><option value="">-- keiner --</option></select></div>
+        <div style="flex:1;min-width:150px;" class="fgroup"><label>Projektleiter</label><select id="au-pl" onchange="if(this.value==='Büro')document.getElementById('au-abt').value='Büro'"><option value="">-- keiner --</option></select></div>
+        <div style="flex:1;min-width:120px;" class="fgroup"><label>Abteilung</label><select id="au-abt"><option value="Trockenbau">Trockenbau</option><option value="Estrich">Estrich</option><option value="Parkett">Parkett</option><option value="Büro">Büro</option></select></div>
       </div>
       <div style="display:flex;gap:8px;margin-top:8px;">
         <button onclick="document.getElementById('add-usr-form').style.display='none'">Abbrechen</button>
@@ -805,7 +814,7 @@ table.urt tr.ur-void td{color:#999;text-decoration:line-through;}
     </div>
     <div class="card" style="overflow-x:auto;">
       <table class="atbl" id="adm-usr-table">
-        <thead><tr><th>Name</th><th>Rolle</th><th>Nr.</th><th>Projektleiter</th><th>Passwort</th><th>Aktionen</th></tr></thead>
+        <thead><tr><th>Name</th><th>Rolle</th><th>Nr.</th><th>Projektleiter</th><th>Abteilung</th><th>Passwort</th><th>Aktionen</th></tr></thead>
         <tbody id="adm-usr-tbody"></tbody>
       </table>
     </div>
@@ -983,6 +992,8 @@ function currentMonthYear(){
   const now=new Date();
   return MONTHS[now.getMonth()]+' '+now.getFullYear();
 }
+const ABT_LIST=['Trockenbau','Estrich','Parkett','Büro'];                       // Abteilungen (independent of the PL assignment)
+function abtOf(u,n){if(u&&u.abt)return u.abt;return (n==='Büro'||(u&&(u.pl==='Büro'||['admin','gf'].includes(u.role))))?'Büro':'Trockenbau';}   // fallback for users without the field
 const RL={monteur:'Monteur',azubi:'Azubi',polier:'Polier',bauleiter:'Bauleiter',mitarbeiter:'Mitarbeiter',pl:'Projektleiter',admin:'Admin',admin_pl:'Admin+PL',gf:'Geschäftsführer'};
 
 const BS_LIST=[
@@ -1510,12 +1521,17 @@ function plnRowsGF(){
   const names=Object.keys(USERS).sort((a,b)=>a.localeCompare(b,'de',{sensitivity:'base'}));
   const pls=names.filter(n=>isPL(USERS[n])&&n!=='Büro');
   const buero=names.filter(n=>!pls.includes(n)&&n!=='Büro'&&(USERS[n].pl==='Büro'||['admin','gf'].includes(USERS[n].role)));
-  const rows=pls.map(n=>{const cnt=names.filter(m=>m!==n&&USERS[m].pl===n).length;return {name:n,sub:(RL[USERS[n].role]||'')+' · '+cnt+' Mitarb.',pl:true};});
-  return {pls:rows,buero:buero.map(n=>({name:n,sub:RL[USERS[n].role]||'',pl:false}))};
+  const row=(n,pl)=>{const cnt=names.filter(m=>m!==n&&USERS[m].pl===n).length;return {name:n,sub:(RL[USERS[n].role]||'')+(pl?' · '+cnt+' Mitarb.':''),pl:pl};};
+  const groups=[];
+  ['Trockenbau','Estrich','Parkett'].forEach(a=>{const r=pls.filter(n=>abtOf(USERS[n],n)===a).map(n=>row(n,true));if(r.length)groups.push({label:'Projektleiter · '+a,rows:r});});
+  const other=pls.filter(n=>!['Trockenbau','Estrich','Parkett'].includes(abtOf(USERS[n],n)));      // PL with Abteilung Büro (unusual) stay visible
+  if(other.length)groups.push({label:'Projektleiter · Büro',rows:other.map(n=>row(n,true))});
+  groups.push({label:'Büro',rows:buero.map(n=>row(n,false))});
+  return {groups:groups};
 }
 function plnRowsTeam(pl){
   const names=Object.keys(USERS).filter(n=>n!==pl&&USERS[n].pl===pl).sort((a,b)=>a.localeCompare(b,'de',{sensitivity:'base'}));
-  return [pl].concat(names).filter(n=>USERS[n]).map(n=>({name:n,sub:(n===pl?'PL':(RL[USERS[n].role]||'')),pl:false}));
+  return [pl].concat(names).filter(n=>USERS[n]).map(n=>({name:n,sub:(n===pl?'PL':(RL[USERS[n].role]||''))+' · '+abtOf(USERS[n],n),pl:false}));
 }
 function plnRender(){
   const y=PLN.year;const body=document.getElementById('pln-body');
@@ -1529,7 +1545,7 @@ function plnRender(){
   head+='<span style="margin-left:auto;font-size:11px;color:var(--muted);">'+title+'</span></div>';
   // rows
   let rows=[],groups=[];
-  if(PLN.mode==='gf'){const g=plnRowsGF();rows=g.pls.concat(g.buero);groups=[{at:0,label:'Projektleiter'},{at:g.pls.length,label:'Büro'}];}
+  if(PLN.mode==='gf'){const g=plnRowsGF();g.groups.forEach(gr=>{if(!gr.rows.length)return;groups.push({at:rows.length,label:gr.label});rows=rows.concat(gr.rows);});}
   else rows=plnRowsTeam(PLN.pl);
   PLN.rows=rows;
   // month header (proportional to days)
@@ -1695,11 +1711,20 @@ async function doLogin(){
 // REGISTER
 // ════════════════════════════════════════
 async function initReg(){
-  let regPls=[];
-  try{const rp=await _spomaFn({action:'pls'});regPls=rp.pls||[];}catch(e){}
-  const sel=document.getElementById('rpl');sel.innerHTML='<option value="">-- Projektleiter wählen --</option>';
-  regPls.forEach(pl=>{const o=document.createElement('option');o.value=pl;o.textContent=pl;sel.appendChild(o);});
+  REG_PLS=[];REG_PLS_ABT={};
+  try{const rp=await _spomaFn({action:'pls'});REG_PLS=rp.pls||[];REG_PLS_ABT=rp.plsAbt||{};}catch(e){}
+  renderRegPls();
   onRoleChange();
+}
+// PL list of the registration: all PLs stay selectable; PLs of the chosen Abteilung come first (only if the server delivers their Abteilung)
+let REG_PLS=[],REG_PLS_ABT={};
+function renderRegPls(){
+  const sel=document.getElementById('rpl');if(!sel)return;const keep=sel.value;
+  const abt=document.getElementById('rabt')?document.getElementById('rabt').value:'';
+  const same=REG_PLS.filter(pl=>REG_PLS_ABT[pl]&&REG_PLS_ABT[pl]===abt),rest=REG_PLS.filter(pl=>!same.includes(pl));
+  sel.innerHTML='<option value="">-- Projektleiter wählen --</option>';
+  same.concat(rest).forEach(pl=>{const o=document.createElement('option');o.value=pl;o.textContent=pl+(same.includes(pl)?'  ('+abt+')':'');sel.appendChild(o);});
+  if(keep&&REG_PLS.includes(keep))sel.value=keep;
 }
 function onRoleChange(){document.getElementById('rpl-wrap').style.display=document.getElementById('rr').value==='pl'?'none':'block';}
 async function doReg(){
@@ -1711,10 +1736,11 @@ async function doReg(){
   const code=document.getElementById('rcode').value.trim();
   if(!code){err.textContent='Bitte den Firmen-Code eingeben.';return;}
   if(r!=='pl'&&!pl){err.textContent='Bitte Projektleiter auswählen.';return;}
-  const userData={pw:n,role:r,nr,pl:pl||null,createdAt:now()};
+  const abt=document.getElementById('rabt').value||'Trockenbau';
+  const userData={pw:n,role:r,nr,pl:pl||null,abt,createdAt:now()};
   // The server checks the company code, creates the account and returns a login token.
   let rres;
-  try{rres=await _spomaFn({action:'register',code,name:n,nr,role:r,pl:pl||null,createdAt:userData.createdAt});}catch(e){err.textContent='Verbindungsfehler. Bitte nochmal versuchen.';return;}
+  try{rres=await _spomaFn({action:'register',code,name:n,nr,role:r,pl:pl||null,abt,createdAt:userData.createdAt});}catch(e){err.textContent='Verbindungsfehler. Bitte nochmal versuchen.';return;}
   if(rres.error==='badcode'){err.textContent='Firmen-Code falsch.';return;}
   if(rres.error==='exists'){err.textContent='Bereits registriert.';return;}
   if(!rres.token){err.textContent='Registrierung fehlgeschlagen.';return;}
@@ -3009,7 +3035,7 @@ async function openPersonProfile(name, fromScreen){
   const mu = USERS[name] || {};
   document.getElementById('pp-sub').textContent = 'Mitarbeiterprofil — ' + name;
   document.getElementById('pp-name').textContent = name;
-  document.getElementById('pp-role').textContent = (RL[mu.role]||mu.role||'') + (mu.nr ? ' · Nr. ' + mu.nr : '');
+  document.getElementById('pp-role').textContent = (RL[mu.role]||mu.role||'') + (mu.nr ? ' · Nr. ' + mu.nr : '') + ' · ' + abtOf(mu,name);
   document.getElementById('pp-avatar').textContent = ini(name);
 
   // Show remove button only for Admins
@@ -3692,6 +3718,7 @@ function buildAdmUsers(){
       <td><span class="badge ${isAdm(u)?'b-ok':isPL(u)?'b-sent':'b-miss'}">${RL[u.role]||u.role}</span></td>
       <td><input type="text" id="nr-${name.replace(/ /g,'_')}" value="${u.nr||''}" placeholder="Nr." style="width:60px;font-size:11px;padding:3px 5px;background:#fff!important;color:var(--text)!important;border:1px solid var(--border)!important;border-radius:3px;"></td>
       <td style="font-size:11px;">${u.pl||'–'}</td>
+      <td style="font-size:11px;">${abtOf(u,name)}</td>
       <td style="font-size:11px;color:var(--muted);font-family:monospace;">${canReset?u.pw||'(kein)':'••••••'}</td>
       <td>
         <div style="display:flex;gap:4px;flex-wrap:wrap;align-items:center;">
@@ -3701,6 +3728,9 @@ function buildAdmUsers(){
           <select id="plc-${name.replace(/ /g,'_')}" style="width:120px;font-size:11px;padding:3px;background:#fff!important;color:var(--text)!important;border:1px solid var(--border)!important;">
             <option value="">-- kein PL --</option>
             ${getPLs().map(pl=>`<option value="${pl}" ${u.pl===pl?'selected':''}>${pl}</option>`).join('')}
+          </select>
+          <select id="abc-${name.replace(/ /g,'_')}" style="width:100px;font-size:11px;padding:3px;background:#fff!important;color:var(--text)!important;border:1px solid var(--border)!important;">
+            ${ABT_LIST.map(a=>`<option value="${a}" ${abtOf(u,name)===a?'selected':''}>${a}</option>`).join('')}
           </select>
           <button class="btn-sm btn-primary" onclick="admSaveUser('${name}')">Speichern</button>
           ${canReset?`<button class="btn-sm btn-warn" onclick="admResetPw('${name}')">PW reset</button>`:''}
@@ -3719,10 +3749,11 @@ async function admSaveUser(name){
   // Remove from old PL
   if(USERS[name].pl&&USERS[USERS[name].pl]){delete USERS[USERS[name].pl].members[name];}
   const newNr=document.getElementById('nr-'+name.replace(/ /g,'_'))?.value.trim()||'';
-  USERS[name].role=newRole;USERS[name].pl=newPL||undefined;USERS[name].nr=newNr;
+  const newAbt=document.getElementById('abc-'+name.replace(/ /g,'_'))?.value||abtOf(USERS[name],name);
+  USERS[name].role=newRole;USERS[name].pl=newPL||undefined;USERS[name].nr=newNr;USERS[name].abt=newAbt;
   if(newPL&&USERS[newPL]){if(!USERS[newPL].members)USERS[newPL].members={};USERS[newPL].members[name]=true;}
   if(['pl','admin_pl'].includes(newRole)){if(!USERS[name].members)USERS[name].members={};if(!USERS[name].own)USERS[name].own={};}
-  await fsSetUser(name,{role:newRole,pl:newPL||null,nr:newNr});
+  await fsSetUser(name,{role:newRole,pl:newPL||null,nr:newNr,abt:newAbt});
   toast('✅ '+name+' aktualisiert.');
   buildAdmUsers();buildAdmStats();buildAdmPLList();refreshAllPLLists();
 }
@@ -3765,7 +3796,8 @@ async function admAddUser(){
   if(!n){toast('Name erforderlich.','err');return;}
   if(USERS[n]){toast('Bereits registriert.','err');return;}
   // Save to Firebase WITH pw
-  const userData={name:n,pw:n,role:r,nr:nr||'',pl:pl||null,createdAt:now()};
+  const abt=document.getElementById('au-abt')?document.getElementById('au-abt').value:'Trockenbau';
+  const userData={name:n,pw:n,role:r,nr:nr||'',pl:pl||null,abt,createdAt:now()};
   await fsSetUser(n,userData);
   USERS[n]={...userData,status:{},locked:{}};
   if(pl&&USERS[pl]){if(!USERS[pl].members)USERS[pl].members={};USERS[pl].members[n]=true;}
