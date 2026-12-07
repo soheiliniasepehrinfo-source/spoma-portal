@@ -771,6 +771,7 @@ table.urt tr.ur-void td{color:#999;text-decoration:line-through;}
         <div class="section-title" style="margin:0;">Alle Projektleiter — Übersicht</div>
         <button class="btn-dark btn-sm" onclick="exportAllExcel()">⬇ Alle Excel (.xlsx)</button>
       </div>
+      <div id="adm-abt-bar" style="display:flex;gap:6px;flex-wrap:wrap;margin-bottom:12px;"></div>
       <div id="adm-pl-list"></div>
     </div>
   </div>
@@ -3628,9 +3629,16 @@ function buildAdmStats(){
     <div class="stat"><div class="n">${allFwd}</div><div class="l">An Buchhaltung</div></div>`;
 }
 
+// view filter of the PL overview by Abteilung (display only, nothing is saved)
+let ADM_ABT='Alle';
+function admAbt(a){ADM_ABT=a;buildAdmPLList();}
 function buildAdmPLList(){
   const list=document.getElementById('adm-pl-list');list.innerHTML='';
-  getPLs().forEach(plName=>{
+  const allPLs=getPLs();
+  const bar=document.getElementById('adm-abt-bar');
+  if(bar){bar.innerHTML=['Alle'].concat(ABT_LIST).map(a=>{const n=a==='Alle'?allPLs.length:allPLs.filter(x=>abtOf(USERS[x],x)===a).length;return `<button class="btn-sm ${ADM_ABT===a?'btn-primary':''}" onclick="admAbt('${a}')">${a} <span style="opacity:.7;">${n}</span></button>`;}).join('');}
+  const shown=ADM_ABT==='Alle'?allPLs:allPLs.filter(x=>abtOf(USERS[x],x)===ADM_ABT);
+  shown.forEach(plName=>{
     const pl=USERS[plName];const members=Object.keys(pl.members||{});
     const submitted=members.filter(n=>USERS[n]&&Object.values(USERS[n].status||{}).some(e=>['submitted','approved','forwarded','confirmed'].includes(e.st||e))).length;
     const approved=members.filter(n=>USERS[n]&&Object.values(USERS[n].status||{}).some(e=>['approved','forwarded','confirmed'].includes(e.st||e))).length;
@@ -3654,7 +3662,8 @@ function buildAdmPLList(){
     div.onclick=()=>openAdmPLView(plName);
     list.appendChild(div);
   });
-  if(!getPLs().length)list.innerHTML='<div style="color:var(--muted);padding:8px;font-size:12px;">Noch keine Projektleiter registriert.</div>';
+  if(!allPLs.length)list.innerHTML='<div style="color:var(--muted);padding:8px;font-size:12px;">Noch keine Projektleiter registriert.</div>';
+  else if(!shown.length)list.innerHTML='<div style="color:var(--muted);padding:8px;font-size:12px;">Keine Projektleiter in dieser Abteilung.</div>';
 }
 
 function openAdmPLView(plName){
